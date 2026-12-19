@@ -4,6 +4,9 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { ReactNode } from "react";
 import { MESSAGES } from "../../src/i18n/catalog";
 import { I18nProvider } from "../../src/i18n/I18nProvider";
+import { EnvironmentsView } from "../../src/components/workspace/EnvironmentsView";
+import { indexEnvironments } from "../../src/utils/accountEnvironments";
+import type { CodexController } from "../../src/types/workspace";
 import { AnalyticsPanel } from "../../src/components/AnalyticsPanel";
 import { ApiProxyPanel } from "../../src/components/ApiProxyPanel";
 import { LocalProjectMergeDialog, LocalProjectRecoveryDialog, LocalProjectRecoveryView, LocalProjectRecoveryGate } from "../../src/components/LocalProjectDialogs";
@@ -60,6 +63,16 @@ for (const [code, processing] of Object.entries({ "zh-CN": "处理中…", "en-U
   check(`Accounts: ${code} does not claim launching while merge confirmation is pending`, busyRows.includes(processing));
 }
 locale = "zh-CN";
+const groups = [
+  { id: "a", name: "A", port: 18081, exitIp: null, remark: "Office", accountKeys: [accounts[0].accountKey] },
+  { id: "b", name: "B", port: 18082, exitIp: "192.0.2.2", remark: "", accountKeys: [accounts[1].accountKey] },
+];
+const environments = render(<EnvironmentsView c={{
+  accounts, settings: { ...DEFAULT_SETTINGS, accountEnvironments: groups },
+} as CodexController} />);
+check("Environments: local ports and assignments", environments.includes("127.0.0.1:18081") && environments.includes("127.0.0.1:18082"));
+const grouped = render(<AccountsGrid {...accountProps({ environmentsByKey: indexEnvironments(groups) })} />);
+check("Accounts: environment remark or IP", grouped.includes("A · Office") && grouped.includes("B · 192.0.2.2"));
 const imported = [
   fixtureAccount("second", "second@example.com", 1, 1, {
     addedAt: 20,

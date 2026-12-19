@@ -104,6 +104,7 @@ impl ImageMock {
 
 fn image_chatgpt_candidate() -> ProxyCandidate {
     ProxyCandidate {
+        environment_port: None,
         priority: 0,
         id: "image-account".to_string(),
         label: "image mock".to_string(),

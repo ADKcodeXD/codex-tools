@@ -29,6 +29,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   apiProxyPort: 8787,
   apiProxyLoadBalanceMode: "average",
   accountOrder: [],
+  accountEnvironments: [],
   apiProxySequentialFiveHourLimitPercent: 80,
   apiProxyDisabledModels: [],
   autoAccountWarmupEnabled: false,

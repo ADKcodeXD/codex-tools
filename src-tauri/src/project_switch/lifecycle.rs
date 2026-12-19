@@ -38,6 +38,16 @@ impl NativeLifecycle {
             Err("PROJECT_SHARING_UNSUPPORTED_PLATFORM".into())
         }
     }
+    pub(crate) fn bind_environment(&mut self, port: Option<u16>) -> Result<(), String> {
+        #[cfg(target_os = "windows")]
+        if let Some(plan) = self.plan.take() {
+            self.plan = Some(plan.with_environment(port)?);
+        }
+        #[cfg(not(target_os = "windows"))]
+        let _ = port;
+        Ok(())
+    }
+
     pub(crate) fn launch(
         &mut self,
         paths: &SwitchPaths,

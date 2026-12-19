@@ -44,3 +44,13 @@
 :root:lang(zh-CN) .higApp .uiAccountRow .accountStateLine > .statusText,
 .higApp .uiAccountRow .accountStateLine > .statusText { flex: 0 0 auto; }
 .higApp .uiAccountRow .accountStateLine > .statusText .statusDot { width: 6px; height: 6px; }
+
+.higApp .accountEnvironment {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--brand);
+  font-size: 11px;
+  font-weight: 550;
+  font-variant-numeric: tabular-nums;
+}

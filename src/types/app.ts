@@ -485,6 +485,15 @@ export type InstalledEditorApp = {
   label: string;
 };
 
+export type AccountEnvironment = {
+  id: string;
+  name: string;
+  port: number;
+  remark: string;
+  exitIp: string | null;
+  accountKeys: string[];
+};
+
 export type AppSettings = {
   launchAtStartup: boolean;
   trayUsageDisplayMode: TrayUsageDisplayMode;
@@ -510,6 +519,7 @@ export type AppSettings = {
   apiProxyPort: number;
   apiProxyLoadBalanceMode: ApiProxyLoadBalanceMode;
   accountOrder: string[];
+  accountEnvironments: AccountEnvironment[];
   apiProxySequentialFiveHourLimitPercent: number;
   apiProxyDisabledModels: string[];
   autoAccountWarmupEnabled: boolean;

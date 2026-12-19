@@ -1,3 +1,5 @@
+#[path = "../../src/account_environment.rs"]
+mod account_environment;
 #[path = "../../src/app_paths.rs"]
 mod app_paths;
 #[path = "../../src/auth.rs"]

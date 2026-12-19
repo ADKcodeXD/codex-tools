@@ -69,6 +69,14 @@ impl AccountsStore {
             return Err("未找到要删除的账号".to_string());
         };
         let removed = self.accounts.remove(index);
+        if !self.settings.account_environments.is_empty() {
+            let key = removed.account_key();
+            if !self.accounts.iter().any(|a| a.account_key() == key) {
+                for group in &mut self.settings.account_environments {
+                    group.account_keys.retain(|item| item != &key);
+                }
+            }
+        }
         if self.settings.active_account_id.as_deref() == Some(id) {
             self.settings.active_account_id = None;
         }
@@ -743,6 +751,7 @@ pub(crate) struct AppSettings {
     #[serde(default)]
     pub(crate) api_proxy_load_balance_mode: ApiProxyLoadBalanceMode,
     pub(crate) account_order: Vec<String>,
+    pub(crate) account_environments: Vec<crate::account_environment::AccountEnvironment>,
     pub(crate) reset_credit_requests: HashMap<String, String>,
     #[serde(default = "default_api_proxy_sequential_five_hour_limit_percent")]
     pub(crate) api_proxy_sequential_five_hour_limit_percent: f64,
@@ -795,6 +804,7 @@ impl Default for AppSettings {
             api_proxy_port: default_api_proxy_port(),
             api_proxy_load_balance_mode: ApiProxyLoadBalanceMode::default(),
             account_order: Vec::new(),
+            account_environments: Vec::new(),
             reset_credit_requests: HashMap::new(),
             api_proxy_sequential_five_hour_limit_percent:
                 default_api_proxy_sequential_five_hour_limit_percent(),
@@ -843,6 +853,7 @@ pub(crate) struct AppSettingsPatch {
     pub(crate) api_proxy_port: Option<u16>,
     pub(crate) api_proxy_load_balance_mode: Option<ApiProxyLoadBalanceMode>,
     pub(crate) account_order: Option<Vec<String>>,
+    pub(crate) account_environments: Option<Vec<crate::account_environment::AccountEnvironment>>,
     pub(crate) api_proxy_sequential_five_hour_limit_percent: Option<f64>,
     pub(crate) api_proxy_disabled_models: Option<Vec<String>>,
     pub(crate) auto_account_warmup_enabled: Option<bool>,

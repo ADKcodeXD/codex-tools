@@ -64,15 +64,14 @@ struct CreditDetails {
 pub(crate) async fn fetch_usage_snapshot(
     access_token: &str,
     account_id: &str,
+    port: Option<u16>,
 ) -> Result<UsageSnapshot, String> {
-    let client = create_usage_http_client()?;
+    let client = create_usage_http_client(port)?;
     fetch_usage_snapshot_with_client(&client, access_token, account_id).await
 }
 
-pub(crate) fn create_usage_http_client() -> Result<reqwest::Client, String> {
-    // Build once per refresh batch, so all accounts share connections while a new
-    // batch still picks up changes to the Windows/Verge system proxy settings.
-    reqwest::Client::builder()
+pub(crate) fn create_usage_http_client(port: Option<u16>) -> Result<reqwest::Client, String> {
+    crate::account_environment::client_builder(port).map_err(|e| e.to_string())?
         .user_agent("codex-tools/0.1")
         .connect_timeout(Duration::from_secs(6))
         .timeout(USAGE_REQUEST_TIMEOUT)

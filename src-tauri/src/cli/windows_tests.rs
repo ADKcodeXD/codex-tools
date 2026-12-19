@@ -98,6 +98,7 @@ fn switching_tool_survives_when_launched_from_codex_terminal() {
 #[test]
 fn missing_launch_targets_fail_before_switch_with_both_causes() {
     let plan = WindowsCodexLaunchPlan {
+        environment_port: None,
         desktop: None,
         selected_desktop_path: None,
         fallback_cli: Err("CLI not found".to_string()),
@@ -113,6 +114,7 @@ fn missing_launch_targets_fail_before_switch_with_both_causes() {
 #[test]
 fn desktop_does_not_require_a_separate_cli_installation() {
     let plan = WindowsCodexLaunchPlan {
+        environment_port: None,
         desktop: Some(WindowsDesktopTarget::Store(WindowsStoreCodexTarget {
             aumid: "OpenAI.Codex_publisher!App".to_string(),
             executable: PathBuf::from(r"C:\package\app\ChatGPT.exe"),

@@ -19,13 +19,16 @@ pub(crate) async fn switch(
     crate::ensure_no_pending_auth_operation(state).await?;
     let store_guard = state.store_lock.lock().await;
     let (mut prepared, mut lifecycle, settings) = {
-        let settings = project_switch::strict_store(&paths.store_path)?.settings;
+        let store = project_switch::strict_store(&paths.store_path)?;
+        let port = crate::account_environment::switch_port(&store, id, launch).await?;
+        let settings = store.settings;
         let mut lifecycle = project_switch::NativeLifecycle::new(
             paths,
             settings.codex_launch_path.as_deref(),
             settings.launch_codex_as_admin,
             launch,
         )?;
+        lifecycle.bind_environment(port)?;
         let prepared = project_switch::execute_with_refresh(
             paths,
             id,
@@ -35,6 +38,7 @@ pub(crate) async fn switch(
                 target_auth: None,
             },
             &mut lifecycle,
+            port,
         )
         .await?;
         (prepared, lifecycle, settings)

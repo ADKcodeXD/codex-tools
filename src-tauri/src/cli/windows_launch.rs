@@ -29,6 +29,7 @@ pub(crate) struct WindowsCodexLaunchPlan {
     pub(super) fallback_cli: Result<Command, String>,
     pub(super) discovery_error: Option<String>,
     pub(super) as_admin: bool,
+    pub(super) environment_port: Option<u16>,
 }
 
 #[cfg(target_os = "windows")]
@@ -67,6 +68,7 @@ pub(crate) fn prepare_windows_codex_launch(
         fallback_cli: new_codex_command(configured_path),
         discovery_error,
         as_admin,
+        environment_port: None,
     };
     plan.validate()?;
     Ok(plan)
@@ -94,6 +96,14 @@ impl WindowsCodexLaunchPlan {
         Ok(())
     }
 
+    pub(crate) fn with_environment(mut self, port: Option<u16>) -> Result<Self, String> {
+        if port.is_some() && self.desktop.is_none() {
+            return Err("环境代理需要可执行的 Codex 桌面程序，无法通过 CLI 回退启动".into());
+        }
+        self.environment_port = port;
+        Ok(self)
+    }
+
     pub(crate) fn assert_stopped(&self) -> Result<(), String> {
         let mut system = sysinfo::System::new();
         refresh_windows_switch_processes(&mut system);
@@ -116,6 +126,27 @@ impl WindowsCodexLaunchPlan {
         mut self,
         workspace: Option<&str>,
     ) -> Result<(Option<String>, bool), String> {
+        if let Some(port) = self.environment_port {
+            // Store activation, elevation and CLI fallback cannot guarantee inheritance of
+            // this process environment. Never retry an isolated launch without the proxy.
+            self.assert_stopped()?;
+            let path = self
+                .selected_desktop_path
+                .as_deref()
+                .ok_or("未找到 Codex 桌面程序")?;
+            let mut command = new_background_command(path);
+            configure_environment(&mut command, port);
+            if let Some(workspace) = workspace {
+                command.arg(workspace);
+            }
+            command
+                .spawn()
+                .map_err(|error| format!("无法通过环境代理启动 Codex: {error}"))?;
+            if !wait_for_windows_codex_process(path) {
+                return Err("使用环境代理启动 Codex 失败，未尝试普通启动".into());
+            }
+            return Ok((Some(path.to_string_lossy().into_owned()), false));
+        }
         let mut desktop_error = self.discovery_error;
         if let Some(target) = self.desktop {
             let result = match &target {
@@ -175,5 +206,41 @@ impl WindowsCodexLaunchPlan {
         };
         result.map_err(|error| windows_launch_failure(desktop_error.as_deref(), &error))?;
         Ok((None, true))
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn configure_environment(command: &mut Command, port: u16) {
+    let url = crate::account_environment::proxy_url(port);
+    command
+        .arg(format!("--proxy-server={url}"))
+        .env("HTTP_PROXY", &url)
+        .env("HTTPS_PROXY", &url)
+        .env("ALL_PROXY", &url)
+        .env("NO_PROXY", "localhost,127.0.0.1,::1");
+}
+
+#[cfg(all(test, target_os = "windows"))]
+#[test]
+fn proxy_is_scoped_to_each_child() {
+    let mut a = Command::new("Codex.exe");
+    let mut b = Command::new("Codex.exe");
+    configure_environment(&mut a, 18081);
+    configure_environment(&mut b, 18082);
+    for (command, port) in [(a, 18081), (b, 18082)] {
+        let url = crate::account_environment::proxy_url(port);
+        assert_eq!(
+            command.get_args().next().unwrap().to_str().unwrap(),
+            format!("--proxy-server={url}")
+        );
+        for key in ["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"] {
+            let value = command
+                .get_envs()
+                .find(|(k, _)| *k == key)
+                .unwrap()
+                .1
+                .unwrap();
+            assert_eq!(value, url.as_str());
+        }
     }
 }

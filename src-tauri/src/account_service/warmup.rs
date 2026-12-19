@@ -118,7 +118,7 @@ async fn attempt_account_warmup(
     automatic: bool,
 ) -> Result<AccountWarmupStatus, String> {
     let now = now_unix_seconds();
-    let account = {
+    let (account, port) = {
         let _store_guard = state.store_lock.lock().await;
         let store = load_store(app)?;
         let account = store
@@ -150,14 +150,15 @@ async fn attempt_account_warmup(
                 .clone()
                 .unwrap_or_else(|| AUTH_EXPIRED_NOTICE.to_string()));
         }
-        account
+        let port = store.settings.proxy_port(&account.account_key());
+        (account, port)
     };
 
     let account_key = account.account_key();
     let mut auth_json =
         refresh_latest_auth_json_if_newer(app, state, &account_key, &account.auth_json).await;
     if auth_tokens_need_refresh(&auth_json) {
-        auth_json = refresh_account_auth_with_operation_guard(app, state, &account_key, &auth_json)
+        auth_json = refresh_account_auth_with_operation_guard(app, state, &account_key, &auth_json, port)
             .await
             .map_err(|failure| {
                 failure
@@ -191,7 +192,7 @@ async fn attempt_account_warmup(
         Some(&auth_json),
     )
     .await?;
-    let request_result = proxy_service::send_minimal_account_warmup_request(&auth_json).await;
+    let request_result = proxy_service::send_minimal_account_warmup_request(&auth_json, port).await;
     match request_result {
         Ok(()) => {
             persist_warmup_attempt(app, state, id, now, true, None, Some(&auth_json)).await?;

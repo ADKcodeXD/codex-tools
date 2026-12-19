@@ -1,3 +1,5 @@
+import { useMemo } from "react";
+import { indexEnvironments } from "../../utils/accountEnvironments";
 import { PageFrame } from "../ui/PageFrame";
 import type { CodexController } from "../../types/workspace";
 import type { AccountsGridProps } from "../accounts/types";
@@ -11,7 +13,12 @@ export function AccountsView({
 }: {
   c: CodexController;
 }) {
+  const environmentsByKey = useMemo(
+    () => indexEnvironments(c.settings.accountEnvironments ?? []),
+    [c.settings.accountEnvironments],
+  );
   const actions: AccountsGridProps = {
+    environmentsByKey,
     accountOrder: c.settings.accountOrder,
     orderingAccounts: c.savingSettings,
     onMoveAccount: (account, direction) => void c.updateSettings({

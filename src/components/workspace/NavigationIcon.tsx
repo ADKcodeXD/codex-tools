@@ -1,7 +1,7 @@
 export function NavigationIcon({
   name,
 }: {
-  name: "accounts" | "analytics" | "proxy" | "settings";
+  name: import("../../types/workspace").AppTab;
 }) {
   return (
     <svg
@@ -19,6 +19,13 @@ export function NavigationIcon({
         <>
           <circle cx="9" cy="8" r="3" />
           <path d="M3 20v-2a6 6 0 0 1 12 0v2M16 5a3 3 0 0 1 0 6m2 3a5 5 0 0 1 3 4v2" />
+        </>
+      ) : name === "environments" ? (
+        <>
+          <rect x="9" y="3" width="6" height="5" rx="1.5" />
+          <path d="M12 8v4M5 16v-4h14v4" />
+          <rect x="2" y="16" width="6" height="5" rx="1.5" />
+          <rect x="16" y="16" width="6" height="5" rx="1.5" />
         </>
       ) : name === "analytics" ? (
         <>

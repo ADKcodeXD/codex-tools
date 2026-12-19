@@ -103,7 +103,7 @@ pub(crate) async fn use_credit(
 ) -> Result<ResetCreditResult, String> {
     // 与预热串行，避免刚重置的窗口立即被本工具预热；网络请求期间不持有存储锁。
     let _operation = state.account_warmup_lock.lock().await;
-    let (account, request_id) = {
+    let (account, request_id, port) = {
         let _guard = state.store_lock.lock().await;
         let mut store = crate::store::load_store(app)?;
         let account = store
@@ -132,7 +132,8 @@ pub(crate) async fn use_credit(
             .clone();
         // 在发送前落盘；进程重启后继续重试同一张卡也不会更换幂等 ID。
         crate::store::save_store(app, &store)?;
-        (account, request_id)
+        let port = store.settings.proxy_port(&account.account_key());
+        (account, request_id, port)
     };
     let mut auth = crate::account_service::refresh_latest_auth_json_if_newer(
         app,
@@ -147,13 +148,14 @@ pub(crate) async fn use_credit(
             state,
             &account.account_key(),
             &auth,
+            port,
         )
         .await
         .map_err(|_| "重置前刷新授权失败，请重新授权账号".to_string())?
         .auth_json;
     }
     let extracted = crate::auth::extract_auth(&auth)?;
-    let client = reqwest::Client::builder()
+    let client = crate::account_environment::client_builder(port).map_err(|e| e.to_string())?
         .timeout(std::time::Duration::from_secs(18))
         .redirect(reqwest::redirect::Policy::none())
         .build()
@@ -175,7 +177,7 @@ pub(crate) async fn use_credit(
     .await?;
     // 只刷新当前账号组；消费结果和刷新结果分别返回，避免已消费却显示操作失败。
     let usage =
-        crate::usage::fetch_usage_snapshot(&extracted.access_token, &extracted.account_id).await;
+        crate::usage::fetch_usage_snapshot(&extracted.access_token, &extracted.account_id, port).await;
     let refresh_error = usage.as_ref().err().cloned();
     {
         let _guard = state.store_lock.lock().await;

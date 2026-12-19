@@ -850,7 +850,7 @@ pub(crate) fn auth_tokens_need_keepalive_refresh(
 /// 使用 auth.json 内的 refresh_token 刷新 ChatGPT OAuth 令牌。
 ///
 /// 返回更新后的 auth.json（仅内存对象，不会自动写盘）。
-pub(crate) async fn refresh_chatgpt_auth_tokens(auth_json: &Value) -> Result<Value, String> {
+pub(crate) async fn refresh_chatgpt_auth_tokens(auth_json: &Value, port: Option<u16>) -> Result<Value, String> {
     let tokens = auth_token_object(auth_json).ok_or_else(|| "auth.json 缺少 tokens".to_string())?;
 
     let refresh_token = tokens
@@ -881,7 +881,7 @@ pub(crate) async fn refresh_chatgpt_auth_tokens(auth_json: &Value) -> Result<Val
         form_pairs.push(("client_id", client_id));
     }
 
-    let client = reqwest::Client::builder()
+    let client = crate::account_environment::client_builder(port).map_err(|e| e.to_string())?
         .user_agent("codex-tools/0.1")
         .build()
         .map_err(|e| format!("创建 HTTP 客户端失败: {e}"))?;
@@ -938,9 +938,10 @@ pub(crate) async fn refresh_chatgpt_auth_tokens(auth_json: &Value) -> Result<Val
 pub(crate) async fn refresh_chatgpt_auth_tokens_serialized(
     auth_json: &Value,
     refresh_lock: &Arc<Mutex<()>>,
+    port: Option<u16>,
 ) -> Result<Value, String> {
     let _guard = refresh_lock.lock().await;
-    refresh_chatgpt_auth_tokens(auth_json).await
+    refresh_chatgpt_auth_tokens(auth_json, port).await
 }
 
 fn parse_oauth_callback_url(callback_url: &str) -> Result<reqwest::Url, String> {

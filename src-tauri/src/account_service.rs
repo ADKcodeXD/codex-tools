@@ -163,7 +163,8 @@ pub(crate) async fn import_current_auth_account_internal(
     label: Option<String>,
 ) -> Result<AccountSummary, String> {
     let auth_json = read_current_codex_auth()?;
-    let prepared = prepare_auth_json_import(auth_json, label).await?;
+    let settings = crate::settings_service::get_app_settings_internal(app, state).await?;
+    let prepared = prepare_auth_json_import(auth_json, label, &settings).await?;
     commit_prepared_import(app, state, prepared).await
 }
 
@@ -273,7 +274,8 @@ pub(crate) async fn reauthorize_account_internal(
     id: &str,
     auth_json: serde_json::Value,
 ) -> Result<ImportAccountsResult, String> {
-    let prepared = prepare_auth_json_import(auth_json, None).await?;
+    let settings = crate::settings_service::get_app_settings_internal(app, state).await?;
+    let prepared = prepare_auth_json_import(auth_json, None, &settings).await?;
 
     let mut _guard = state.store_lock.lock().await;
     let mut store = load_store(app)?;
@@ -320,6 +322,7 @@ pub(crate) async fn import_auth_json_accounts_into_store_path(
         return Err("请至少提供一个 JSON 文件或 JSON 文本".to_string());
     }
 
+    let settings = crate::store::load_store_from_path(store_path)?.settings;
     let total_count = items.len();
     let mut prepared_imports = Vec::with_capacity(total_count);
     let mut failures = Vec::new();
@@ -337,7 +340,7 @@ pub(crate) async fn import_auth_json_accounts_into_store_path(
 
         for candidate in candidates {
             let candidate_source = candidate.source.clone();
-            match prepare_import_candidate(candidate).await {
+            match prepare_import_candidate(candidate, &settings).await {
                 Ok(prepared) => prepared_imports.push(prepared),
                 Err(error) => failures.push(ImportAccountFailure {
                     source: candidate_source,
@@ -417,6 +420,8 @@ pub(crate) async fn export_accounts_zip_internal(
                 .accounts
                 .retain(|account| account.account_key() == *account_key);
         }
+        // Machine-local ports and group membership do not belong in an account export.
+        store.settings.account_environments.clear();
         serde_json::to_vec_pretty(&store).map_err(|error| format!("序列化账号列表失败: {error}"))?
     };
     let default_file_name = format!("codex-tools-accounts-{}.zip", now_unix_seconds());
@@ -553,14 +558,14 @@ pub(crate) async fn refresh_all_usage_internal(
                 })
             });
 
-    let refresh_targets: Vec<RefreshTarget> = {
+    let (refresh_targets, settings) = {
         let _guard = state.store_lock.lock().await;
         let store = load_store(app)?;
-        build_refresh_targets(store.accounts, current_auth_override.as_ref())
+        (build_refresh_targets(store.accounts, current_auth_override.as_ref()), store.settings)
     };
 
     let outcomes =
-        refresh_usage_targets_with_workers(app, state, refresh_targets, force_auth_refresh).await?;
+        refresh_usage_targets_with_workers(app, state, refresh_targets, force_auth_refresh, &settings).await?;
 
     let store = {
         let _auth_guard = state.auth_operation_lock.lock().await;
@@ -891,15 +896,24 @@ async fn refresh_usage_targets_with_workers(
     state: &AppState,
     refresh_targets: Vec<RefreshTarget>,
     force_auth_refresh: bool,
+    settings: &crate::models::AppSettings,
 ) -> Result<HashMap<String, RefreshOutcome>, String> {
     let worker_count = refresh_usage_worker_count(refresh_targets.len());
-    let client = create_usage_http_client()?;
-    let client = &client;
+    // Share connections only inside one environment and one refresh batch.
+    let mut clients = HashMap::new();
+    for target in &refresh_targets {
+        let port = settings.proxy_port(&target.account_key);
+        if let std::collections::hash_map::Entry::Vacant(entry) = clients.entry(port) {
+            entry.insert(create_usage_http_client(port)?);
+        }
+    }
+    let clients = &clients;
     let outcomes = stream::iter(refresh_targets)
         .map(|target| async move {
             let account_key = target.account_key.clone();
+            let port = settings.proxy_port(&account_key);
             let outcome =
-                refresh_usage_for_target(app, state, &target, force_auth_refresh, client).await;
+                refresh_usage_for_target(app, state, &target, force_auth_refresh, &clients[&port], port).await;
             (account_key, outcome)
         })
         .buffer_unordered(worker_count)
@@ -1190,6 +1204,7 @@ async fn refresh_account_auth_with_operation_guard(
     state: &AppState,
     account_key: &str,
     auth_json: &serde_json::Value,
+    port: Option<u16>,
 ) -> Result<AuthOperationRefreshSuccess, AuthOperationRefreshFailure> {
     // 刷新、race 恢复和写回必须共用同一把锁，避免覆盖刚导入/切换出的 auth 快照。
     let _auth_guard = state.auth_operation_lock.lock().await;
@@ -1209,7 +1224,7 @@ async fn refresh_account_auth_with_operation_guard(
         });
     }
 
-    match refresh_chatgpt_auth_tokens(&latest_auth_json).await {
+    match refresh_chatgpt_auth_tokens(&latest_auth_json, port).await {
         Ok(refreshed) => {
             let persist_error = persist_account_refresh_state(
                 app,
@@ -1280,6 +1295,7 @@ async fn refresh_usage_for_target(
     target: &RefreshTarget,
     force_auth_refresh: bool,
     usage_client: &reqwest::Client,
+    port: Option<u16>,
 ) -> RefreshOutcome {
     let mut working_auth_json = target.auth_json.clone();
     let mut refresh_error: Option<String> = None;
@@ -1312,6 +1328,7 @@ async fn refresh_usage_for_target(
             state,
             &target.account_key,
             &working_auth_json,
+            port,
         )
         .await
         {
@@ -1347,6 +1364,7 @@ async fn refresh_usage_for_target(
             state,
             &target.account_key,
             &working_auth_json,
+            port,
         )
         .await
         {
@@ -1395,6 +1413,7 @@ async fn refresh_usage_for_target(
             state,
             &target.account_key,
             &working_auth_json,
+            port,
         )
         .await
         {
@@ -1624,12 +1643,14 @@ fn is_invalid_refresh_grant(normalized_error: &str) -> bool {
 async fn prepare_auth_json_import(
     auth_json: serde_json::Value,
     label: Option<String>,
+    settings: &crate::models::AppSettings,
 ) -> Result<PreparedImport, String> {
     ensure_import_has_refresh_token(&auth_json)?;
     let extracted = extract_auth(&auth_json)?;
 
     // 用量拉取失败不阻断导入流程，避免账号无法入库。
-    let usage = fetch_usage_snapshot(&extracted.access_token, &extracted.account_id)
+    let port = settings.proxy_port(&account_group_key(&extracted.principal_id, &extracted.account_id));
+    let usage = fetch_usage_snapshot(&extracted.access_token, &extracted.account_id, port)
         .await
         .ok();
 
@@ -1644,7 +1665,7 @@ async fn prepare_auth_json_import(
     })
 }
 
-async fn prepare_import_candidate(candidate: ImportCandidate) -> Result<PreparedImport, String> {
+async fn prepare_import_candidate(candidate: ImportCandidate, settings: &crate::models::AppSettings) -> Result<PreparedImport, String> {
     let ImportCandidate {
         auth_json,
         label,
@@ -1658,7 +1679,8 @@ async fn prepare_import_candidate(candidate: ImportCandidate) -> Result<Prepared
     let extracted = extract_auth(&auth_json)?;
 
     // 用量拉取失败不阻断导入流程；若来自账号库备份，则保留备份内已有快照。
-    let usage = fetch_usage_snapshot(&extracted.access_token, &extracted.account_id)
+    let port = settings.proxy_port(&account_group_key(&extracted.principal_id, &extracted.account_id));
+    let usage = fetch_usage_snapshot(&extracted.access_token, &extracted.account_id, port)
         .await
         .ok()
         .or(usage);

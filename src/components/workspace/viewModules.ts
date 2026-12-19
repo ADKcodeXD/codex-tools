@@ -2,6 +2,8 @@ import { lazy } from "react";
 import type { AppTab } from "../../types/workspace";
 
 const loaders = {
+  environments: () =>
+    import("./EnvironmentsView").then((module) => ({ default: module.EnvironmentsView })),
   analytics: () =>
     import("./AnalyticsView").then((module) => ({ default: module.AnalyticsView })),
   proxy: () =>
@@ -16,6 +18,7 @@ export function preloadWorkspaceView(tab: AppTab) {
   if (tab !== "accounts") void loaders[tab]().catch(() => {});
 }
 
+export const EnvironmentsView = lazy(loaders.environments);
 export const AnalyticsView = lazy(loaders.analytics);
 export const ProxyView = lazy(loaders.proxy);
 export const SettingsView = lazy(loaders.settings);

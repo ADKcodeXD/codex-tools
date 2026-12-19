@@ -550,9 +550,10 @@ pub(crate) async fn execute_with_refresh(
     target: &str,
     options: SwitchOptions,
     lifecycle: &mut impl DesktopLifecycle,
+    port: Option<u16>,
 ) -> Result<PreparedSwitch, String> {
     execute_with_injected_refresh(paths, target, options, lifecycle, |auth| async move {
-        crate::auth::refresh_chatgpt_auth_tokens(&auth)
+        crate::auth::refresh_chatgpt_auth_tokens(&auth, port)
             .await
             .map_err(|_| "PROJECT_SHARING_AUTH_REFRESH_FAILED".into())
     })

@@ -3,6 +3,7 @@ pub(crate) const PROXYD_BUILD_SOURCE_FILES: &[&str] = &[
     "proxyd/Cargo.toml",
     "proxyd/Cargo.lock",
     "proxyd/src/main.rs",
+    "src/account_environment.rs",
     "src/app_paths.rs",
     "src/auth.rs",
     "src/models.rs",

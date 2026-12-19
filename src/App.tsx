@@ -14,7 +14,7 @@ import { useAppNavigation } from "./hooks/useAppNavigation";
 import type { AppTab } from "./types/workspace";
 import { ClassicTopBar } from "./components/classic/ClassicTopBar";
 import { LocalProjectRecoveryView } from "./components/LocalProjectDialogs";
-import { AnalyticsView, ProxyView, SettingsView } from "./components/workspace/viewModules";
+import { AnalyticsView, EnvironmentsView, ProxyView, SettingsView } from "./components/workspace/viewModules";
 
 const ClaudeAccountsView = lazy(() => import("./components/claude/ClaudeAccountsView").then((m) => ({ default: m.ClaudeAccountsView })));
 const AntigravityAccountsView = lazy(() => import("./components/antigravity/AntigravityAccountsView").then((m) => ({ default: m.AntigravityAccountsView })));
@@ -97,7 +97,7 @@ function AppWorkspace() {
                 : c.refreshing || c.refreshingTokenUsage
             }
             onGoHome={() => selectTab("accounts")}
-            showRefresh={activeTab !== "settings"}
+            showRefresh={activeTab !== "settings" && activeTab !== "environments"}
           />
           <section
             className="viewStage"
@@ -113,6 +113,8 @@ function AppWorkspace() {
             >
               {activeTab === "accounts" ? (
                 provider === "antigravity" ? <AntigravityAccountsView refreshKey={antigravityRefreshKey} /> : provider === "claude" ? <ClaudeAccountsView refreshKey={claudeRefreshKey} /> : <AccountsView c={c} />
+              ) : activeTab === "environments" ? (
+                <EnvironmentsView c={c} />
               ) : activeTab === "analytics" ? (
                 <AnalyticsView c={c} />
               ) : activeTab === "proxy" ? (

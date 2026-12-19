@@ -35,6 +35,7 @@ export function ClassicAccountRow({
   } = workspace;
   const actions = workspace.actions;
   const account = row.account;
+  const environment = actions.environmentsByKey?.get(account.accountKey);
   const status = accountStatus(account);
   const isSelected = workspace.inspectorOpen && selectedRow?.account.id === account.id;
   const isSwitching = switchingId === account.id;
@@ -87,6 +88,11 @@ export function ClassicAccountRow({
               {account.label || accountAddress}
             </button>
           </span>
+          {environment && (
+            <span className="accountEnvironment" title={[environment.name, environment.remark, environment.exitIp, "127.0.0.1:" + environment.port].filter(Boolean).join(" · ")}>
+              {environment.name} · {environment.remark || environment.exitIp || "127.0.0.1:" + environment.port}
+            </span>
+          )}
           <span className="accountStateLine">
             <AccountRowMetrics account={account} usage={workspace.tokenUsageByAccount.get(account.accountId)} locale={locale} text={text} />
               <span className={`statusText status-${status}`} role="img"

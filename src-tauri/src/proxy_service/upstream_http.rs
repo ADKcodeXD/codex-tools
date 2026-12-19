@@ -14,11 +14,11 @@ impl From<Client> for UpstreamHttp {
 
 impl UpstreamHttp {
     pub(super) fn new() -> Result<Self, String> {
-        Self::build_client().map(Self::from).map_err(describe)
+        Self::build_client(None).map(Self::from).map_err(describe)
     }
 
-    fn build_client() -> reqwest::Result<Client> {
-        Client::builder()
+    fn build_client(port: Option<u16>) -> reqwest::Result<Client> {
+        crate::account_environment::client_builder(port)?
             .user_agent("codex-tools-proxy/0.1")
             .connect_timeout(Duration::from_secs(15))
             .timeout(Duration::from_secs(
@@ -31,8 +31,20 @@ impl UpstreamHttp {
         self.0.read().unwrap().clone()
     }
 
-    pub(super) async fn send(&self, request: Request) -> Result<Response, String> {
-        self.send_with(request, Self::build_client)
+    pub(super) async fn send(
+        &self,
+        request: Request,
+        port: Option<u16>,
+    ) -> Result<Response, String> {
+        // Never replace the shared default client with a client bound to another account.
+        if port.is_some() {
+            let isolated = Self::from(Self::build_client(port).map_err(describe)?);
+            return isolated
+                .send_with(request, || Self::build_client(port))
+                .await
+                .map_err(describe);
+        }
+        self.send_with(request, || Self::build_client(None))
             .await
             .map_err(describe)
     }

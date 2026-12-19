@@ -281,6 +281,7 @@ pub(crate) struct ProxyStorageContext {
 
 #[derive(Clone)]
 struct ProxyCandidate {
+    environment_port: Option<u16>,
     priority: usize,
     id: String,
     label: String,
@@ -4147,6 +4148,7 @@ fn websocket_url_from_http_url(url: &str) -> Result<String, String> {
 async fn connect_codex_websocket(
     request: tokio_tungstenite::tungstenite::handshake::client::Request,
     websocket_url: &str,
+    environment_port: Option<u16>,
 ) -> Result<
     (
         tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<TcpStream>>,
@@ -4155,12 +4157,24 @@ async fn connect_codex_websocket(
     String,
 > {
     let Some((target_host, target_port)) = websocket_target_host_port(websocket_url) else {
+        if environment_port.is_some() {
+            return Err("无法通过环境代理解析 WebSocket 地址".into());
+        }
         return connect_async(request)
             .await
             .map_err(|error| format!("连接 Codex WebSocket 上游失败 {websocket_url}: {error}"));
     };
 
-    if let Some(proxy) = resolve_websocket_http_proxy(websocket_url, &target_host) {
+    let proxy = match environment_port {
+        Some(port) => Some(HttpProxyConfig {
+            host: "127.0.0.1".into(),
+            port,
+            authorization: None,
+            source: "account environment".into(),
+        }),
+        None => resolve_websocket_http_proxy(websocket_url, &target_host),
+    };
+    if let Some(proxy) = proxy {
         let stream = connect_http_proxy_tunnel(&proxy, &target_host, target_port).await?;
         return client_async_tls_with_config(request, stream, None, None)
             .await
@@ -4980,7 +4994,7 @@ async fn forward_codex_request_with_candidate(
         .map_err(|error| error.without_url().to_string())?;
     context
         .client
-        .send(request)
+        .send(request, candidate.environment_port)
         .await
         .map(CodexUpstreamResponse::Http)
         .map_err(|error| format!("请求上游失败: {error}"))
@@ -5029,7 +5043,7 @@ async fn forward_codex_websocket_request_with_candidate(
         }
     }
 
-    let (mut websocket, response) = connect_codex_websocket(request, &websocket_url).await?;
+    let (mut websocket, response) = connect_codex_websocket(request, &websocket_url, candidate.environment_port).await?;
 
     let turn_state = downstream_headers
         .get(CODEX_TURN_STATE_HEADER)
@@ -5112,6 +5126,7 @@ async fn load_proxy_candidate_selection(
     let mut accounts = store.accounts;
     let priorities = priority::account_priorities(&mut accounts, &settings.account_order);
     for mut candidate in accounts.into_iter().filter_map(account_to_proxy_candidate) {
+        candidate.environment_port = settings.proxy_port(&candidate.account_key);
         candidate.priority = priorities
             .get(&candidate.account_key)
             .copied()
@@ -5385,6 +5400,7 @@ fn account_to_proxy_candidate(account: StoredAccount) -> Option<ProxyCandidate> 
         AccountSourceKind::Chatgpt => {
             let extracted = extract_auth(&account.auth_json).ok()?;
             Some(ProxyCandidate {
+                environment_port: None,
                 priority: usize::MAX,
                 id: account.id,
                 label: account.label,
@@ -5426,6 +5442,7 @@ fn account_to_proxy_candidate(account: StoredAccount) -> Option<ProxyCandidate> 
                 .filter(|value| !value.is_empty())?
                 .to_string();
             Some(ProxyCandidate {
+                environment_port: None,
                 priority: usize::MAX,
                 id: account.id,
                 label: account.label,
@@ -5698,7 +5715,7 @@ async fn refresh_proxy_candidate_auth(
         }
     }
 
-    let refreshed_auth_json = match refresh_chatgpt_auth_tokens(&candidate.auth_json).await {
+    let refreshed_auth_json = match refresh_chatgpt_auth_tokens(&candidate.auth_json, candidate.environment_port).await {
         Ok(refreshed) => refreshed,
         Err(error) => {
             if let Some(latest_auth_json) =
@@ -5778,6 +5795,7 @@ fn proxy_candidate_with_auth_json(
         extract_auth(&auth_json).map_err(|error| format!("刷新后解析账号登录态失败: {error}"))?;
 
     Ok(ProxyCandidate {
+        environment_port: candidate.environment_port,
         priority: candidate.priority,
         id: candidate.id.clone(),
         label: candidate.label.clone(),
@@ -9456,6 +9474,7 @@ mod tests {
         plan_type: &str,
     ) -> ProxyCandidate {
         ProxyCandidate {
+            environment_port: None,
             priority: usize::MAX,
             id: account_key.to_string(),
             label: label.to_string(),
@@ -9774,6 +9793,7 @@ mod tests {
             request_body_limit_bytes: DEFAULT_PROXY_REQUEST_BODY_LIMIT_BYTES,
         };
         let chatgpt = ProxyCandidate {
+            environment_port: None,
             id: "c1".to_string(),
             label: "chatgpt".to_string(),
             source_kind: AccountSourceKind::Chatgpt,
@@ -9792,6 +9812,7 @@ mod tests {
             priority: usize::MAX,
         };
         let relay = ProxyCandidate {
+            environment_port: None,
             id: "r1".to_string(),
             label: "relay".to_string(),
             source_kind: AccountSourceKind::Relay,

@@ -11,8 +11,7 @@ import { SlidingSelection } from "../ui/SlidingSelection";
 
 import { useI18n } from "../../i18n/I18nProvider";
 import type { ThemeMode } from "../../types/app";
-
-type AppTab = "accounts" | "analytics" | "proxy" | "settings";
+import type { AppTab } from "../../types/workspace";
 
 type AppTopBarProps = {
   provider: AccountProvider;
@@ -90,6 +89,9 @@ export function ClassicTopBar({
   const { copy } = useI18n();
   const allNavItems: Array<{ id: AppTab; label: string }> = [
     { id: "accounts", label: copy.bottomDock.accounts },
+    ...(/Windows/i.test(globalThis.navigator?.userAgent ?? "")
+      ? [{ id: "environments" as const, label: copy.environments.title }]
+      : []),
     { id: "analytics", label: copy.bottomDock.analytics },
     { id: "proxy", label: copy.bottomDock.proxy },
     { id: "settings", label: copy.bottomDock.settings },

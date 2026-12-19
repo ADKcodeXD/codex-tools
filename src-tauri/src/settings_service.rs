@@ -125,6 +125,10 @@ pub(crate) async fn update_app_settings_internal(
         if let Some(value) = patch.api_proxy_load_balance_mode {
             store.settings.api_proxy_load_balance_mode = value;
         }
+        if let Some(groups) = patch.account_environments {
+            crate::account_environment::validate(&groups)?;
+            store.settings.account_environments = groups;
+        }
         if let Some(order) = patch.account_order {
             let mut keys = Vec::new();
             for key in order {

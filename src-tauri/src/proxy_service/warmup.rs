@@ -17,12 +17,12 @@ pub(super) fn minimal_account_warmup_payload() -> Result<Value, String> {
 /// Sends the smallest supported real inference request for intentionally
 /// activating an account's short usage window. The fixed prompt contains no
 /// user data, disables storage and reasoning, and never retries by itself.
-pub(crate) async fn send_minimal_account_warmup_request(auth_json: &Value) -> Result<(), String> {
+pub(crate) async fn send_minimal_account_warmup_request(auth_json: &Value, port: Option<u16>) -> Result<(), String> {
     let auth = extract_auth(auth_json)?;
     let payload = payload_for_upstream(&minimal_account_warmup_payload()?);
     let body =
         serde_json::to_vec(&payload).map_err(|error| format!("序列化账号预热请求失败: {error}"))?;
-    let client = reqwest::Client::builder()
+    let client = crate::account_environment::client_builder(port).map_err(|e| e.to_string())?
         .timeout(std::time::Duration::from_secs(ACCOUNT_WARMUP_TIMEOUT_SECS))
         .build()
         .map_err(|error| format!("创建账号预热客户端失败: {error}"))?;

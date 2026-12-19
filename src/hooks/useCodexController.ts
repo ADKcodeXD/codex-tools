@@ -104,6 +104,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   apiProxyPort: 8787,
   apiProxyLoadBalanceMode: "average",
   accountOrder: [],
+  accountEnvironments: [],
   apiProxySequentialFiveHourLimitPercent: 80,
   apiProxyDisabledModels: [],
   autoAccountWarmupEnabled: false,
@@ -222,7 +223,7 @@ function buildRemoteProxyFallback(
 }
 
 export function useCodexController(
-  activeTab: "accounts" | "analytics" | "proxy" | "settings",
+  activeTab: import("../types/workspace").AppTab,
   codexActive = true,
 ) {
   const { copy, locale } = useI18n();

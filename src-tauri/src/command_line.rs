@@ -597,7 +597,8 @@ async fn refresh_usage(
         let Some(account) = store.accounts.get_mut(index) else {
             continue;
         };
-        refresh_one_account_usage(account, &refresh_lock, now).await;
+        let port = store.settings.proxy_port(&account.account_key());
+        refresh_one_account_usage(account, &refresh_lock, now, port).await;
         if let Err(error) = profile_files::sync_account_profile_in_store_path(store_path, account) {
             account.profile_integrity_error = Some(error);
         }
@@ -611,6 +612,7 @@ async fn refresh_one_account_usage(
     account: &mut StoredAccount,
     refresh_lock: &Arc<Mutex<()>>,
     now: i64,
+    port: Option<u16>,
 ) {
     if matches!(account.source_kind, AccountSourceKind::Relay) {
         return;
@@ -625,7 +627,7 @@ async fn refresh_one_account_usage(
     }
 
     if auth::auth_tokens_need_refresh(&account.auth_json) {
-        match auth::refresh_chatgpt_auth_tokens_serialized(&account.auth_json, refresh_lock).await {
+        match auth::refresh_chatgpt_auth_tokens_serialized(&account.auth_json, refresh_lock, port).await {
             Ok(refreshed) => {
                 account.auth_json = refreshed;
                 account.auth_refresh_blocked = false;
@@ -648,7 +650,7 @@ async fn refresh_one_account_usage(
         Ok(extracted) => {
             account.email = extracted.email.or_else(|| account.email.clone());
             account.plan_type = extracted.plan_type.or_else(|| account.plan_type.clone());
-            match usage::fetch_usage_snapshot(&extracted.access_token, &extracted.account_id).await
+            match usage::fetch_usage_snapshot(&extracted.access_token, &extracted.account_id, port).await
             {
                 Ok(snapshot) => {
                     account.plan_type = snapshot
@@ -726,6 +728,8 @@ async fn switch_account_preserving_cli(
         store.settings.launch_codex_as_admin,
         launch,
     )?;
+    let port = crate::account_environment::switch_port(&store, &id, launch).await?;
+    lifecycle.bind_environment(port)?;
     let mut prepared = project_switch::execute_with_refresh(
         &paths,
         &id,
@@ -735,6 +739,7 @@ async fn switch_account_preserving_cli(
             target_auth: None,
         },
         &mut lifecycle,
+        port,
     )
     .await?;
     let mut launched = false;
@@ -786,6 +791,15 @@ async fn switch_account(
     let store_write_guard = store::begin_store_write(store_path, &store)?;
     let summaries = account_summaries(&store);
     let selected_index = resolve_single_account_index(&store, &summaries, account_ref, best)?;
+    let port = crate::account_environment::switch_port(&store, &store.accounts[selected_index].id, launch).await?;
+    #[cfg(target_os = "windows")]
+    let environment_plan = if launch && !store.settings.account_environments.is_empty() {
+        Some(crate::cli::prepare_windows_codex_launch(
+            store.settings.codex_launch_path.as_deref(), store.settings.launch_codex_as_admin,
+        )?.with_environment(port)?)
+    } else {
+        None
+    };
     let refresh_lock = Arc::new(Mutex::new(()));
 
     {
@@ -807,7 +821,7 @@ async fn switch_account(
                 ));
             }
 
-            match auth::refresh_chatgpt_auth_tokens_serialized(&account.auth_json, &refresh_lock)
+            match auth::refresh_chatgpt_auth_tokens_serialized(&account.auth_json, &refresh_lock, port)
                 .await
             {
                 Ok(refreshed) => {
@@ -826,6 +840,10 @@ async fn switch_account(
         }
 
         profile_files::sync_account_profile_in_store_path(store_path, account)?;
+        #[cfg(target_os = "windows")]
+        if let Some(plan) = &environment_plan {
+            plan.stop_desktop()?;
+        }
         profile_files::apply_account_profile(account)?;
         store.settings.active_account_id = Some(account.id.clone());
     }
@@ -836,6 +854,13 @@ async fn switch_account(
         .err()
         .map(|error| format!("同步 Codex 历史 provider 元数据失败: {error}"));
     if launch {
+        #[cfg(target_os = "windows")]
+        if let Some(plan) = environment_plan {
+            plan.launch(workspace.and_then(Path::to_str))?;
+        } else {
+            launch_codex(configured_codex_launch_path.as_deref(), workspace)?;
+        }
+        #[cfg(not(target_os = "windows"))]
         launch_codex(configured_codex_launch_path.as_deref(), workspace)?;
     }
 
@@ -1037,6 +1062,7 @@ fn export_accounts(
             .collect();
     }
     let account_count = store.accounts.len();
+    store.settings.account_environments.clear();
     let serialized = serde_json::to_string_pretty(&store)
         .map_err(|error| format!("序列化导出账号失败: {error}"))?;
 

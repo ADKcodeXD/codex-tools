@@ -74,6 +74,7 @@ export type AccountsGridProps = {
   resettingAccountId?: string | null;
   onUseResetCredit?: (account: AccountSummary, creditId: string) => Promise<boolean>;
   accountOrder?: string[];
+  environmentsByKey?: Map<string, import("../../types/app").AccountEnvironment>;
   orderingAccounts?: boolean;
   onMoveAccount?: (account: AccountSummary, direction: -1 | 1) => void;
   onSmartSwitch: () => void;

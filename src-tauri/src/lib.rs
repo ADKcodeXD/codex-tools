@@ -1,3 +1,4 @@
+mod account_environment;
 mod account_switch;
 mod antigravity;
 #[cfg(target_os = "macos")]
@@ -2089,6 +2090,47 @@ mod recovery_tray_tests {
 }
 
 #[tauri::command]
+async fn check_environment_exit(port: u16) -> Result<std::net::IpAddr, String> {
+    account_environment::check_exit(port).await
+}
+
+#[tauri::command]
+async fn restart_account_environment(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    id: String,
+) -> Result<(), String> {
+    #[cfg(target_os = "windows")]
+    {
+        let paths = local_project_switch_paths(&app)?;
+        let _desktop_lock = project_switch::legacy_switch_lock(&paths)?;
+        let _auth_guard = state.auth_operation_lock.lock().await;
+        ensure_no_pending_auth_operation(state.inner()).await?;
+        let _guard = state.store_lock.lock().await;
+        let store = store::load_store(&app)?;
+        let account = store.accounts.iter().find(|a| a.id == id).ok_or("找不到当前账号")?;
+        let current = auth::current_auth_variant_key()
+            .map(|variant| variant == account.variant_key())
+            .unwrap_or_else(|| auth::current_auth_account_key().as_deref() == Some(account.account_key().as_str()));
+        if !current || !profile_files::current_config_matches_account(account) {
+            return Err("当前登录账号或配置已变化，请从账号页重新切换".into());
+        }
+        let port = account_environment::switch_port(&store, &id, true).await?;
+        let plan = cli::prepare_windows_codex_launch(
+            store.settings.codex_launch_path.as_deref(), store.settings.launch_codex_as_admin,
+        )?.with_environment(port)?;
+        plan.stop_desktop()?;
+        plan.launch(None)?;
+        Ok(())
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = (app, state, id);
+        Err("环境代理启动目前仅支持 Windows 桌面版".into())
+    }
+}
+
+#[tauri::command]
 async fn switch_account_and_launch(
     app: AppHandle,
     state: State<'_, AppState>,
@@ -2178,6 +2220,7 @@ async fn switch_account_without_session_sync(
             .find(|account| account.id == id)
             .cloned()
             .ok_or_else(|| "找不到要切换的账号".to_string())?;
+        let port = account_environment::switch_port(&store, &id, should_launch_codex).await?;
         let mut refreshed_auth_updated_at = None;
 
         let current_account_key = auth::current_auth_account_key();
@@ -2238,7 +2281,7 @@ async fn switch_account_without_session_sync(
                     ));
                 }
 
-                match auth::refresh_chatgpt_auth_tokens(&account.auth_json).await {
+                match auth::refresh_chatgpt_auth_tokens(&account.auth_json, port).await {
                     Ok(refreshed_auth) => {
                         account.auth_json = refreshed_auth;
                         auth_snapshot_changed = true;
@@ -2303,7 +2346,7 @@ async fn switch_account_without_session_sync(
                 Some(cli::prepare_windows_codex_launch(
                     configured_codex_launch_path.as_deref(),
                     launch_codex_as_admin,
-                )?)
+                )?.with_environment(port)?)
             } else {
                 None
             };
@@ -3256,6 +3299,8 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            check_environment_exit,
+            restart_account_environment,
             get_tray_visual_previews,
             list_accounts,
             import_current_auth_account,

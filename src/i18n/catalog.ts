@@ -233,6 +233,7 @@ export type MessageCatalog = {
     usageFailureUnknown: string;
     usageUnavailable: string;
   };
+  environments: typeof enUsRaw.environments;
   bottomDock: {
     ariaLabel: string;
     accounts: string;
@@ -867,6 +868,7 @@ function compileLocale(raw: RawMessageCatalog): MessageCatalog {
           updatedAt,
         }),
     },
+    environments: raw.environments,
     bottomDock: raw.bottomDock,
     analytics: {
       ...raw.analytics,
